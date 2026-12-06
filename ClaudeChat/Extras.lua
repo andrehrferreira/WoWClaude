@@ -2143,3 +2143,176 @@ PALADIN = {
 { key = "retribution" },
 },
 }
+
+------------------------------------------------------------------------
+-- Tradução automática do chat recebido (Grupo, Raide, Instância; Guilda e Sussurro são opcionais)
+--   Cada lote vai pela faixa com kind "traduzir" (sem o contexto do jogo). O bridge traduz com o
+--   Claude Haiku e mostra numa janela própria no PC ("Tradução do chat").
+--   Só transmite com a faixa escondida, pra nunca cortar a faixa de uma pergunta (/cl).
+--   Em luta com chefe/PvP o jogo pode entregar o texto lacrado (secreto): aí não dá pra traduzir.
+--   /cl traduzir [on|off]   ·   /cl traduzir sussurros   ·   /cl traduzir guilda   (liga/desliga cada um)
+--
+-- E o contrário, pro que VOCÊ escreve: /en <texto em português> (ou /cl en <texto>).
+--   Vai pela faixa com kind "en"; o bridge traduz pro inglês e copia pra área de transferência.
+--   O addon não consegue receber a tradução nem digitar por você: quando o PC apitar,
+--   é Enter, Ctrl+V, Enter no chat.
+------------------------------------------------------------------------
+do
+  local CHANNELS = {
+    CHAT_MSG_PARTY = "Grupo", CHAT_MSG_PARTY_LEADER = "Grupo",
+    CHAT_MSG_RAID = "Raide", CHAT_MSG_RAID_LEADER = "Raide", CHAT_MSG_RAID_WARNING = "Aviso",
+    CHAT_MSG_INSTANCE_CHAT = "Instância", CHAT_MSG_INSTANCE_CHAT_LEADER = "Instância",
+    CHAT_MSG_GUILD = "Guilda", CHAT_MSG_OFFICER = "Oficial",
+    CHAT_MSG_WHISPER = "Sussurro",
+  }
+  -- desligados até o jogador pedir (sussurro é conversa privada; guilda movimentada = muita chamada)
+  local OPTIONAL = { CHAT_MSG_WHISPER = "translateWhispers", CHAT_MSG_GUILD = "translateGuild",
+    CHAT_MSG_OFFICER = "translateGuild" }
+  local DELAY = 0.3         -- espera pra juntar uma rajada de mensagens num lote só
+  local RETRY = 0.25         -- faixa ocupada (pergunta ou lote anterior na tela): tenta de novo
+  local MAX_PER_STRIP = 15   -- mensagens por faixa
+  local MAX_PENDING = 60     -- fila cheia: descarta as mais velhas
+  local MAX_TEXT = 255       -- bytes por mensagem
+  local pending, scheduled, warnedSecret, reportedError = {}, false, false, false
+  local priority = {}        -- faixas prontas que passam na frente do chat recebido (o seu /en)
+
+  -- texto do chat -> texto simples (sem cor, link, ícone), numa linha, até MAX_TEXT bytes sem partir UTF-8
+  local function clean(text)
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    text = text:gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", "")
+    text = text:gsub("||", "|"):gsub("%c", " ")
+    text = strtrim(text)
+    if #text > MAX_TEXT then
+      local cut = MAX_TEXT
+      -- byte seguinte é continuação de um caractere UTF-8 (128-191): recua até o começo dele
+      while cut > 0 and (text:byte(cut + 1) or 0) >= 128 and (text:byte(cut + 1) or 0) < 192 do cut = cut - 1 end
+      text = text:sub(1, cut)
+    end
+    return text
+  end
+
+  local function shortName(sender)
+    if type(sender) ~= "string" then return "?" end
+    local ok, short = pcall(Ambiguate, sender, "short")
+    if ok and type(short) == "string" and not isSecret(short) then return short end
+    return sender:match("^[^-]+") or sender
+  end
+
+  local function stripShown()
+    local strip = _G.ClaudeChatStrip
+    return strip ~= nil and strip:IsShown()
+  end
+
+  local flush
+  local function schedule(delay)
+    if scheduled then return end
+    scheduled = true
+    C_Timer.After(delay, function()
+      scheduled = false
+      flush()
+    end)
+  end
+
+  flush = function()
+    if #priority == 0 and #pending == 0 then return end
+    if stripShown() then schedule(RETRY); return end
+    if #priority > 0 then
+      pcall(CC.Transmit, table.remove(priority, 1))
+    else
+      local n = math.min(MAX_PER_STRIP, #pending)
+      local lines, rest = {}, {}
+      for i = 1, #pending do
+        if i <= n then lines[#lines + 1] = pending[i] else rest[#rest + 1] = pending[i] end
+      end
+      pending = rest
+      pcall(CC.Transmit, "traduzir\n" .. table.concat(lines, "\n") .. "\n\n[Contexto]\n")
+    end
+    if #priority > 0 or #pending > 0 then schedule(RETRY) end
+  end
+
+  local function sendEnglish(text)
+    text = clean(text or "")
+    if text == "" then
+      CC.Say("uso: /en <o que você quer dizer>. A tradução em inglês vai pra área de transferência.")
+      return
+    end
+    priority[#priority + 1] = "en\n" .. text .. "\n\n[Contexto]\n"
+    CC.Say("traduzindo pro inglês... quando o inglês aparecer na janela do PC (com apito): Enter, Ctrl+V, Enter.")
+    flush()
+  end
+  SLASH_CLAUDEEN1 = "/en"
+  SlashCmdList.CLAUDEEN = function(msg)
+    local ok, err = pcall(sendEnglish, msg)
+    if not ok then CC.Say("|cffff4040erro no /en:|r " .. S(err):gsub("|", "||")) end
+  end
+
+  local function onChat(event, text, sender)
+    if not ClaudeChatDB or ClaudeChatDB.translateOff then return end
+    if OPTIONAL[event] and not ClaudeChatDB[OPTIONAL[event]] then return end
+    if isSecret(text) or isSecret(sender) then
+      if not warnedSecret then
+        warnedSecret = true
+        CC.Say("tradução pausada: o jogo está protegendo o chat agora (luta com chefe/PvP).")
+      end
+      return
+    end
+    warnedSecret = false
+    if type(text) ~= "string" then return end
+    local name = shortName(sender)
+    if name == S(UnitName("player")) then return end
+    text = clean(text)
+    if text == "" or not text:find("[%a\128-\255]") then return end
+    if #pending >= MAX_PENDING then table.remove(pending, 1) end
+    pending[#pending + 1] = (CHANNELS[event] or "?") .. "\t" .. (name:gsub("%c", " ")) .. "\t" .. text
+    schedule(DELAY)
+  end
+
+  local frame = CreateFrame("Frame")
+  for event in pairs(CHANNELS) do pcall(frame.RegisterEvent, frame, event) end -- evento que não existe no Forever: ignora
+  frame:SetScript("OnEvent", function(_, event, text, sender)
+    local ok, err = pcall(onChat, event, text, sender)
+    if not ok and not reportedError then
+      reportedError = true
+      CC.Say("|cffff4040erro na tradução do chat:|r " .. S(err):gsub("|", "||"))
+    end
+  end)
+
+  local function status()
+    if ClaudeChatDB.translateOff then
+      return "tradução automática do chat DESLIGADA (/cl traduzir liga)."
+    end
+    return "tradução automática do chat ligada: Grupo, Raide, Instância"
+      .. (ClaudeChatDB.translateGuild and ", Guilda" or "")
+      .. (ClaudeChatDB.translateWhispers and ", Sussurros" or "")
+      .. ". Aparece na janela do PC. /cl traduzir desliga; /cl traduzir guilda ou sussurros liga/desliga esses."
+      .. " Pra falar em inglês: /en <texto>."
+  end
+
+  local prevSlash = SlashCmdList.CLAUDECHAT
+  SlashCmdList.CLAUDECHAT = function(msg)
+    local cmd = strtrim(msg or ""):lower()
+    if cmd == "traduzir" then
+      ClaudeChatDB.translateOff = not ClaudeChatDB.translateOff
+      CC.Say(status())
+    elseif cmd == "traduzir on" or cmd == "traduzir off" then
+      ClaudeChatDB.translateOff = (cmd == "traduzir off")
+      CC.Say(status())
+    elseif cmd == "traduzir sussurros" then
+      ClaudeChatDB.translateWhispers = not ClaudeChatDB.translateWhispers
+      CC.Say(status())
+    elseif cmd == "traduzir guilda" then
+      ClaudeChatDB.translateGuild = not ClaudeChatDB.translateGuild
+      CC.Say(status())
+    elseif cmd == "en" or cmd:match("^en%s") then
+      SlashCmdList.CLAUDEEN(strtrim(msg or ""):sub(3))
+    else
+      prevSlash(msg)
+    end
+  end
+
+  local prevOnLoad = CC.OnLoad
+  CC.OnLoad = function()
+    if prevOnLoad then pcall(prevOnLoad) end
+    CC.Say(status())
+  end
+end
