@@ -1,0 +1,5 @@
+<Bindings>
+  <Binding name="CLAUDECHAT_FOCUS" header="CLAUDECHAT" category="ADDONS">
+    ClaudeChat.Focus()
+  </Binding>
+</Bindings>

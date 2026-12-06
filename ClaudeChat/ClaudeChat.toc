@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: |cffd97757Claude|rChat
+## Notes: Converse com o Claude dentro do jogo (ponte via área de transferência). /claude
+## Author: Bolado + Claude
+## Version: 0.1.0
+## SavedVariables: ClaudeChatDB
+
+Core.lua
+NavImport.lua
+Extras.lua

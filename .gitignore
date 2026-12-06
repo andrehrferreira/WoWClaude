@@ -1,0 +1,32 @@
+# Estado local do bridge (gerado enquanto ele roda)
+bridge/.session_id
+bridge/bridge.log
+bridge/last_answer.json
+bridge/overlay_pos.json
+bridge/debug_capture.bmp
+
+# Copia de seguranca do SavedVariables feita pelo recuperar_nav.py (dados da conta, arquivo grande)
+bridge/sv_backup_ClaudeChat.lua
+
+# ClaudeChat/NavImport.lua fica versionado de proposito (esta no .toc), mas so o cabecalho:
+# depois de rodar recuperar_caminhos.bat, nao commitar a versao com dados.
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Backups e pacotes
+*.rar
+*.zip
+*.7z
+*.bak
+
+# Ferramentas e editores
+.playwright-mcp/
+.claude/settings.local.json
+.vscode/
+.idea/
+
+# Windows
+Thumbs.db
+desktop.ini
