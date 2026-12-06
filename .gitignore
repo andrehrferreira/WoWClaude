@@ -3,6 +3,7 @@ bridge/.session_id
 bridge/bridge.log
 bridge/last_answer.json
 bridge/overlay_pos.json
+bridge/traducao_pos.json
 bridge/debug_capture.bmp
 
 # Copia de seguranca do SavedVariables feita pelo recuperar_nav.py (dados da conta, arquivo grande)

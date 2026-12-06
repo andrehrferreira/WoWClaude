@@ -32,7 +32,7 @@ Cada bloco tem 3x3 pixels físicos e carrega 3 nibbles (R, G, B); o nibble `n` v
 | 8–9   | checksum Fletcher mod 4095 |
 | 10+   | dados (2 nibbles por byte) |
 
-Payload: `tipo\npergunta\n\n[Contexto]\n<texto>`, com tipo `ask`, `reset` ou `erro`. Limite de 30.000 bytes e 24 linhas de blocos.
+Payload: `tipo\npergunta\n\n[Contexto]\n<texto>`, com tipo `ask`, `reset`, `erro`, `traduzir` ou `en` (os dois últimos são da tradução do chat e vão sem contexto). Limite de 30.000 bytes e 24 linhas de blocos.
 
 `BLOCK` e o layout do cabeçalho existem nos dois lados (`Core.lua` e `bridge.py`) e precisam bater.
 
@@ -43,6 +43,7 @@ Payload: `tipo\npergunta\n\n[Contexto]\n<texto>`, com tipo `ask`, `reset` ou `er
 - Python 3 com tkinter. Não precisa instalar nenhum pacote.
 - [Claude Code](https://claude.com/claude-code) instalado e logado, com o comando `claude` no PATH.
 - Opcional: addon **Questie**. Sem ele, a lista de quests recomendadas e a rota não funcionam.
+- Opcional: ripgrep do sistema no PATH (`winget install BurntSushi.ripgrep.MSVC`). Deixa cada tradução do chat bem mais rápida (veja "Tradução do chat").
 
 ## Instalação
 
@@ -78,6 +79,10 @@ Se der erro de Lua, ligue `/console scriptErrors 1`. Os erros do addon também s
 | `/cq minerios <nome>` | Mostra só um tipo (`ferro`, `ouro`, `mithril`...). `/cq minerios normal` remove o filtro |
 | `/cq feita <id>` | Diz se você já fez a quest |
 | `/cq barra` | Mostra ou esconde a barra de botões |
+| `/cl traduzir` | Liga ou desliga a tradução automática do chat (`/cl traduzir on` / `off` também funcionam) |
+| `/cl traduzir guilda` | Inclui ou tira Guilda e Oficial da tradução (começa desligado) |
+| `/cl traduzir sussurros` | Inclui ou tira os sussurros da tradução (começa desligado) |
+| `/en <texto>` (ou `/cl en <texto>`) | Traduz o que você escreveu para o inglês e copia para a área de transferência |
 
 ## O que vai junto com cada pergunta
 
@@ -100,6 +105,20 @@ Tudo isto fica em `ClaudeChat/Extras.lua`.
 - **Equipamento recomendado.** Janela com o melhor item de cada espaço e de onde ele vem. Os dados foram copiados do ForeverDungeonPrep e hoje só cobrem Paladino Proteção da Horda, do nível 30 ao 60.
 - **Minérios no mapa-múndi.** Veios de 26 zonas (dados do GatherMate2 Classic), mais os que o Questie conhece e os que você minerar. Por padrão só aparecem os que você consegue minerar e que ainda dão ponto.
 - **Barra de botões** arrastável: Perguntar, Quests, Equip., Rastro e Minérios.
+- **Tradução do chat.** Mensagens recebidas em outra língua aparecem traduzidas no PC, e `/en` traduz o que você escreve para o inglês (seção abaixo).
+
+## Tradução do chat
+
+- **Já vem ligada.** Depois de atualizar, a tradução começa sozinha, e uma linha no chat a cada login ou `/reload` mostra o estado. `/cl traduzir` desliga e liga de novo. Atualize o bridge antes de dar `/reload` no jogo: um bridge antigo não conhece as faixas novas e trataria o chat recebido como pergunta ao Claude.
+- **O que chega.** Grupo, Raide (inclusive aviso de raide) e Instância são traduzidos para o português. Guilda e Sussurro só entram se você ligar com `/cl traduzir guilda` ou `/cl traduzir sussurros`. As suas próprias mensagens são ignoradas.
+- **Onde aparece.** Numa segunda janela no PC, "Tradução do chat", com as últimas 8 traduções, o canal e o nome de quem falou. Ela é arrastável e a posição fica salva em `bridge/traducao_pos.json`. O botão direito a esconde até a próxima tradução.
+- **Como vai.** O addon junta as mensagens de uma rajada (até 15 por faixa) e as transmite numa faixa `traduzir`, só quando não há outra faixa na tela, para nunca cortar uma pergunta do `/cl`. O bridge chama o Claude Haiku (`claude-haiku-5-5`, effort low) sem ferramentas, sem MCP e sem sessão salva.
+- **O que não vai para o Haiku.** Mensagens com sinais claros de português (ã/õ, -ção, vc, pra, kkk...) e linhas que começam com `<Etiqueta>` ou citam o Questie. O resto vai, e o que voltar igual ou já estiver em português não aparece na janela.
+- **Privacidade.** Para o Haiku vai só o texto numerado; canal e nome ficam no PC. O texto vai pela entrada padrão do `claude`, nunca como argumento de linha de comando. O `bridge.log` registra só contagens, não o conteúdo do chat. Com `--debug`, uma faixa de tradução que falhar na leitura também é salva em `bridge/debug_capture.bmp` (arquivo local, fora do git).
+- **Falar em inglês.** `/en eu vou pegar o item` manda o texto ao bridge, que traduz para o inglês, mostra na janela de tradução, copia para a área de transferência e apita. Aí é Enter, Ctrl+V, Enter no chat do jogo. O addon não recebe a tradução nem digita por você. A área de transferência é esvaziada assim que o pedido chega ao PC, para não colar texto antigo por engano, mesmo se a tradução falhar.
+- **Tempo.** Cada chamada leva uns 6 a 7 segundos com o ripgrep do sistema no PATH, e uns 16 sem ele (medido numa máquina; varia). Com o ripgrep presente, o bridge passa `USE_BUILTIN_RIPGREP=0` ao `claude`.
+- **Limite do jogo.** Em luta com chefe ou PvP, o cliente pode entregar o texto do chat lacrado (valor secreto). Nesses momentos não dá para traduzir, e o addon avisa uma vez no chat.
+- Cada lote e cada `/en` é uma chamada ao Claude Code, que conta no uso da sua conta.
 
 ## O bridge
 
@@ -108,7 +127,7 @@ Tudo isto fica em `ClaudeChat/Extras.lua`.
 - O Claude roda nesta pasta com permissão de ler e editar arquivos e de pesquisar na web. Por isso dá pra pedir, de dentro do jogo, que ele melhore o próprio addon.
 - Quando `bridge.py` muda no disco, o bridge termina a resposta em andamento e reinicia sozinho com o código novo.
 - `iniciar_bridge.bat --debug` salva `bridge/debug_capture.bmp` quando uma leitura falha.
-- Ajustes ficam no topo de `bridge.py`: `MODEL`, `TIMEOUT_S`, `SCAN_S`, `ALLOWED_TOOLS`.
+- Ajustes ficam no topo de `bridge.py`: `MODEL`, `TIMEOUT_S`, `SCAN_S`, `ALLOWED_TOOLS`. Os da tradução começam com `TR_` (modelo, effort, timeout, tamanho do lote).
 
 | Código de saída | Significado | O que o `.bat` faz |
 |-----------------|-------------|--------------------|
@@ -122,12 +141,14 @@ Tudo isto fica em `ClaudeChat/Extras.lua`.
 ClaudeChat/              addon (junction para Interface\AddOns\ClaudeChat)
   ClaudeChat.toc
   Core.lua               canal: contexto básico, faixa de pixels, /cl
-  Extras.lua             todo o resto: quests, navegação, equipamento, minérios
+  Extras.lua             todo o resto: quests, navegação, equipamento, minérios, tradução do chat
   NavImport.lua          dados recuperados, importados uma vez (normalmente só o cabeçalho)
   Bindings.xml           atalho de teclado
 bridge/
-  bridge.py              leitura da tela, chamada ao Claude e janelinha
+  bridge.py              leitura da tela, chamada ao Claude, janelinha e tradução
   system_prompt.md       instruções do Claude que responde no jogo
+  traducao_prompt.md     instruções do tradutor do chat recebido (para o português)
+  traducao_en_prompt.md  instruções do tradutor do /en (para o inglês)
   recuperar_nav.py       recupera dados de um SavedVariables antigo
 iniciar_bridge.bat       roda o bridge em loop
 recuperar_caminhos.bat   roda o recuperar_nav.py

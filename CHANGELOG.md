@@ -10,6 +10,9 @@ O projeto não tinha controle de versão até 05/12/2026. As entradas anteriores
 - O jogo zerava o `ClaudeChatDB` inteiro sem avisar. O SavedVariables é carregado como uma função Lua, que aceita no máximo 262.144 constantes, e as cerca de 88 mil células de navegação gastavam 3 constantes cada. Os caminhos agora são gravados em texto compactado (`navPacked`, blocos de 200 células), montado no `PLAYER_LOGOUT`.
 
 ### Adicionado
+- Tradução automática do chat recebido (Grupo, Raide, Instância; Guilda e Sussurro opcionais) para o português, numa janela própria no PC ("Tradução do chat"). O addon manda as mensagens em faixas do tipo `traduzir`, só quando nenhuma outra faixa está na tela, e o bridge traduz com o Claude Haiku (`claude-haiku-5-5`, effort low, sem ferramentas, MCP nem sessão salva). Mensagens com sinais claros de português e linhas de aviso de addon (`<Etiqueta>`, Questie) não vão para o Haiku. Comandos: `/cl traduzir [on|off]`, `/cl traduzir guilda`, `/cl traduzir sussurros`.
+- `/en <texto>` (ou `/cl en <texto>`): traduz o que você escreve para o inglês, mostra na janela de tradução e copia para a área de transferência, com um apito. Para mandar no chat: Enter, Ctrl+V, Enter. O addon não recebe a tradução nem digita por você.
+- `bridge/traducao_prompt.md` e `bridge/traducao_en_prompt.md`: instruções dos dois tradutores.
 - `recuperar_caminhos.bat` e `bridge/recuperar_nav.py`: leem um SavedVariables no formato antigo e geram `ClaudeChat/NavImport.lua` com caminhos, veios e posição das janelas.
 - `NavImport.lua` no `.toc`, importado uma única vez pelo `Extras.lua`.
 - `.gitignore`, `README.md` e este `CHANGELOG.md`.
